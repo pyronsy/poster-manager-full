@@ -1,0 +1,135 @@
+import sqlite3
+
+from app.db import db, db_path, init_db
+
+
+def test_old_databases_gain_the_image_column_without_losing_data():
+    if db_path().exists():
+        db_path().unlink()
+    old = sqlite3.connect(db_path())
+    old.executescript("""
+        CREATE TABLE movies (id INTEGER PRIMARY KEY AUTOINCREMENT, tmdb_id INTEGER UNIQUE, title TEXT NOT NULL,
+          release_date TEXT, pull_date TEXT, popularity REAL NOT NULL DEFAULT 0, poster_path TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')));
+        CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          display_name TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('manager', 'crew')), password_hash TEXT NOT NULL,
+          must_change_password INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')));
+        INSERT INTO users (username, display_name, role, password_hash) VALUES ('old', 'Old Timer', 'crew', 'x');
+        CREATE TABLE poster_variants (id INTEGER PRIMARY KEY AUTOINCREMENT,
+          movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE, name TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('one_sheet', 'bus_shelter')),
+          copies INTEGER NOT NULL DEFAULT 0 CHECK (copies >= 0), in_rotation INTEGER NOT NULL DEFAULT 1);
+        INSERT INTO movies (title) VALUES ('Old Movie');
+        INSERT INTO poster_variants (movie_id, name, kind, copies) VALUES (1, 'Teaser', 'one_sheet', 4);
+    """)
+    old.commit(); old.close()
+
+    init_db(); init_db()                                    # twice: the upgrade must be safe to repeat
+    with db() as conn:
+        row = conn.execute("SELECT name, copies, image_url, image_file FROM poster_variants").fetchone()
+        assert (row["name"], row["copies"], row["image_url"], row["image_file"]) == ("Teaser", 4, None, None)
+        assert conn.execute("SELECT priority FROM users").fetchone()[0] == 5          # existing people start in the middle
+
+
+def test_old_request_tables_gain_the_design_column():
+    if db_path().exists():
+        db_path().unlink()
+    old = sqlite3.connect(db_path())
+    old.executescript("""
+        CREATE TABLE movies (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+        CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE,
+          display_name TEXT NOT NULL, role TEXT NOT NULL, password_hash TEXT NOT NULL);
+        CREATE TABLE poster_requests (id INTEGER PRIMARY KEY AUTOINCREMENT,
+          movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', given_variant_id INTEGER,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')), resolved_at TEXT);
+        INSERT INTO movies (title) VALUES ('M');
+        INSERT INTO users (username, display_name, role, password_hash) VALUES ('a', 'A', 'crew', 'x');
+        INSERT INTO poster_requests (movie_id, user_id, kind) VALUES (1, 1, 'one_sheet');
+    """)
+    old.commit(); old.close()
+    init_db(); init_db()
+    with db() as conn:
+        row = conn.execute("SELECT kind, variant_id FROM poster_requests").fetchone()
+        assert (row["kind"], row["variant_id"]) == ("one_sheet", None)
+
+
+def test_title_requests_table_gains_the_tmdb_columns():
+    if db_path().exists():
+        db_path().unlink()
+    old = sqlite3.connect(db_path())
+    old.executescript("""
+        CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE,
+          display_name TEXT NOT NULL, role TEXT NOT NULL, password_hash TEXT NOT NULL);
+        INSERT INTO users (username, display_name, role, password_hash) VALUES ('a', 'A', 'crew', 'x');
+        CREATE TABLE title_requests (id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL,
+          kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')), resolved_at TEXT);
+        INSERT INTO title_requests (user_id, title, kind) VALUES (1, 'Old Ask', 'one_sheet');
+    """)
+    old.commit(); old.close()
+    init_db(); init_db()
+    with db() as conn:
+        row = conn.execute("SELECT title, tmdb_id, release_date, poster_path FROM title_requests").fetchone()
+        assert (row["title"], row["tmdb_id"], row["release_date"], row["poster_path"]) == ("Old Ask", None, None, None)
+
+
+def test_old_databases_gain_the_admin_role_and_keep_their_requests():
+    if db_path().exists():
+        db_path().unlink()
+    old = sqlite3.connect(db_path())
+    old.executescript("""
+        CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          display_name TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('manager', 'crew')), password_hash TEXT NOT NULL,
+          must_change_password INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')));
+        INSERT INTO users (username, display_name, role, password_hash) VALUES ('boss', 'Boss', 'manager', 'x');
+        INSERT INTO users (username, display_name, role, password_hash) VALUES ('second', 'Second', 'manager', 'x');
+        INSERT INTO users (username, display_name, role, password_hash) VALUES ('crew', 'Crew', 'crew', 'x');
+        CREATE TABLE movies (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+        INSERT INTO movies (title) VALUES ('M');
+        CREATE TABLE poster_requests (id INTEGER PRIMARY KEY AUTOINCREMENT,
+          movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', given_variant_id INTEGER,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')), resolved_at TEXT);
+        INSERT INTO poster_requests (movie_id, user_id, kind) VALUES (1, 3, 'one_sheet');
+    """)
+    old.commit(); old.close()
+    init_db(); init_db()
+    with db() as conn:
+        roles = {r["username"]: r["role"] for r in conn.execute("SELECT username, role FROM users")}
+        assert roles == {"boss": "admin", "second": "manager", "crew": "crew"}      # the first manager becomes the admin
+        assert conn.execute("SELECT COUNT(*) FROM poster_requests").fetchone()[0] == 1
+        conn.execute("INSERT INTO users (username, display_name, role, password_hash) VALUES ('new', 'New', 'admin', 'x')")
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        conn.execute("DELETE FROM users WHERE username = 'crew'")                     # cascade still works after the rebuild
+        assert conn.execute("SELECT COUNT(*) FROM poster_requests").fetchone()[0] == 0
+
+
+def test_old_per_person_ratings_become_fixed_case_ratings():
+    if db_path().exists():
+        db_path().unlink()
+    old = sqlite3.connect(db_path())
+    old.executescript("""
+        CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE,
+          display_name TEXT NOT NULL, role TEXT NOT NULL, password_hash TEXT NOT NULL);
+        INSERT INTO users (username, display_name, role, password_hash) VALUES ('a', 'A', 'manager', 'x');
+        INSERT INTO users (username, display_name, role, password_hash) VALUES ('b', 'B', 'crew', 'x');
+        CREATE TABLE cases (id INTEGER PRIMARY KEY AUTOINCREMENT, area TEXT NOT NULL, position INTEGER NOT NULL,
+          nickname TEXT NOT NULL DEFAULT '', UNIQUE (area, position));
+        INSERT INTO cases (area, position) VALUES ('inside', 1), ('inside', 2), ('inside', 3);
+        CREATE TABLE case_ratings (case_id INTEGER NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, stars INTEGER NOT NULL, PRIMARY KEY (case_id, user_id));
+        INSERT INTO case_ratings VALUES (1, 1, 5), (1, 2, 4), (2, 1, 2);
+    """)
+    old.commit(); old.close()
+    init_db(); init_db()
+    with db() as conn:
+        stars = [r["stars"] for r in conn.execute("SELECT stars FROM cases ORDER BY id")]
+        assert stars == [4.5, 2.0, None]                       # team averages kept, unrated stays unrated
+        conn.execute("DELETE FROM users")
+        assert [r["stars"] for r in conn.execute("SELECT stars FROM cases ORDER BY id")] == [4.5, 2.0, None]

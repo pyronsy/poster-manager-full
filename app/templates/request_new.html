@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_request_picker.html" import request_picker with context %}
+{% block title %}Request {{ movie.title }}{% endblock %}
+{% block content %}
+<p><a href="/requests">Back to Request a Poster</a></p>
+<h1>Request a poster for {{ movie.title }}</h1>
+<p class="muted">Pick a design, or ask for any design. Your place in line is set by when you asked.</p>
+{% set has_designs = request_lines|selectattr("designs")|list|length > 0 %}
+{% for q in request_lines if q.designs or (q.kind == "one_sheet" and not has_designs) %}
+<section class="queue">
+  <h2>{{ q.label }} posters <span class="muted">{{ q.stock }} in stock, {{ q.waiting|length }} waiting</span></h2>
+  {% if q.mine and not people %}
+  <p class="muted">You've already asked for this poster. You can change the design from <a href="/requests">Request a Poster</a>.</p>
+  {% else %}
+  {{ request_picker(movie, q, people, user) }}
+  {% endif %}
+</section>
+{% else %}
+{% endfor %}
+{% endblock %}

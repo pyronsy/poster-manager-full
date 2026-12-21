@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<p><a href="/design/site">Page design and branding</a></p>
+<p class="muted">Settings are saved in <code>config.json</code> in the settings folder (see below), so back that folder up along with your data.</p>
+{% if config_problem %}<p class="notice error" role="alert">{{ config_problem }}</p>{% endif %}
+
+{% if server_owner %}
+<h2 id="storage">Where your data is stored</h2>
+<ul class="plain">
+  {% for f in storage.folders %}
+  <li>{{ f.label }}: <code>{{ f.path }}</code>.
+    {% if f.write_problem %}The app <strong>can't write</strong> to it: {{ f.write_problem }}.
+    {% else %}The app can write to it.{% endif %}
+    {% if storage.in_container %}
+      {% if f.mounted %}It is connected to a folder on the computer running Docker{% if f.mount %} ({{ f.mount.fstype }}, {{ f.mount.root }}){% endif %}, so it survives restarts.
+      {% else %}It is <strong>not</strong> connected to a folder on the computer, so it will be lost when the container is recreated.{% endif %}
+    {% endif %}
+  </li>
+  {% endfor %}
+  <li>Settings file (<code>config.json</code>): {{ 'created' if storage.config_exists else 'not created yet' }}. Database: {{ '%.0f' % (storage.database_bytes / 1024) }} KB. Saved pictures: {{ storage.pictures }}.</li>
+</ul>
+{% endif %}
+
+<h2>Movie search (TMDB)</h2>
+{% if tmdb_source == 'saved' %}
+<p>A key is saved: <strong>{{ tmdb_hint }}</strong></p>
+{% elif tmdb_source == 'env' %}
+<p>Using the key from the server's <code>.env</code> file: <strong>{{ tmdb_hint }}</strong>. A key saved here takes priority.</p>
+{% else %}
+<p>No key yet. Movie search is off until you add one. You can still type movies in by hand.</p>
+{% endif %}
+
+<form method="post" action="/settings/tmdb" class="stack">
+  <label>{% if tmdb_source %}Replace the key{% else %}TMDB key{% endif %}
+    <input type="password" name="api_key" autocomplete="off" spellcheck="false" required></label>
+  <div class="buttons">
+    <button class="primary">Test and save key</button>
+    {% if unreachable %}<button name="skip_test" value="1">Save without testing</button>{% endif %}
+  </div>
+</form>
+<p class="muted">Get a free key at <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org/settings/api</a>. The key is stored in the settings folder, so keep that folder private.</p>
+
+{% if tmdb_source == 'saved' %}
+<form method="post" action="/settings/tmdb/remove" onsubmit="return confirm('Remove the saved TMDB key? Movie search will stop working.')">
+  <button class="danger">Remove saved key</button>
+</form>
+{% endif %}
+
+<h2 id="photo">Photo search (Google Cloud Vision)</h2>
+<p class="muted">Lets managers add a movie by photographing its poster. Google's reverse image search names the poster and TMDB finds the movie. Google gives 1,000 free searches a month; this app stops at the limit below so you stay inside it. It needs a Google Cloud project with the Cloud Vision API enabled and an API key. Used this month: <strong>{{ vision_used }} of {{ vision_limit }}</strong>.</p>
+{% if vision_source == 'saved' %}<p>A key is saved: <strong>{{ vision_hint }}</strong></p>
+{% elif vision_source == 'env' %}<p>Using the key from the server's environment: <strong>{{ vision_hint }}</strong>. A key saved here takes priority.</p>
+{% else %}<p>No key yet. Photo search is off.</p>{% endif %}
+<form method="post" action="/settings/vision" class="stack">
+  <label>{% if vision_source %}Replace the key{% else %}Google Cloud Vision key{% endif %}
+    <input type="password" name="api_key" autocomplete="off" spellcheck="false"{% if not vision_source %} required{% endif %}></label>
+  <label>Photo searches allowed per month <input name="monthly_limit" value="{{ vision_limit }}" inputmode="numeric"></label>
+  <button class="primary">Save</button>
+</form>
+{% if vision_source == 'saved' %}
+<form method="post" action="/settings/vision/remove" onsubmit="return confirm('Remove the saved Google Cloud Vision key? Photo search will stop working.')"><button class="danger">Remove saved key</button></form>
+{% endif %}
+
+<h2 id="signup">Self sign-up</h2>
+<p class="muted">When on, anyone who knows this theater's code can create their own crew account from the sign-in page. Turn it off if the site is on the internet and you only want accounts you create.</p>
+<form method="post" action="/settings/signup" class="stack">
+  <label class="check"><input type="checkbox" name="allow" value="1"{% if signup_open() %} checked{% endif %}> Let people create their own crew account</label>
+  <button>Save</button>
+</form>
+
+<h2 id="email">Email for password resets</h2>
+<p class="muted">If an admin is locked out after 3 wrong passwords, a one-hour reset link is emailed to the address on their profile.
+The server sends these emails from its own mail account, so there is nothing to set up here.
+{% if mail_ready %}<strong>Reset emails are on.</strong>{% if server_owner %} Sending through {{ mail_host }}.{% endif %}
+{% else %}<strong>Reset emails are off on this server:</strong> a locked admin can't get a link until whoever runs the server sets up its mail account.{% endif %}
+Keep your own email address up to date on your <a href="/profile#email">profile</a>.</p>
+
+<h2 id="cases">Poster cases</h2>
+<p>Set how many cases you have in each area and nickname them so the crew knows which is which. Lowering a number removes the highest-numbered cases.</p>
+<p>Inside cases also get a traffic rating from 1 star (easy to miss) to 5 stars (the first thing guests see). The planner puts the most anticipated titles in the highest-rated cases. A rating stays exactly as you set it until you change it.</p>
+{% for a in areas %}
+<form method="post" action="/settings/cases/{{ a.key }}" class="case-area" id="{{ a.key }}">
+  <h3>{{ a.name }} cases</h3>
+  <div class="fields">
+    <label>Area name <input name="area_name" value="{{ a.name }}" maxlength="40"></label>
+    <label>Number of cases <input type="number" name="count" min="0" max="60" value="{{ a.count }}" required></label>
+  </div>
+  {% if a.cases %}
+  <div class="case-list">
+    {% for c in a.cases %}
+    <div class="case-row">
+      <label>Case {{ c.position }} <input name="nickname" value="{{ c.nickname }}" maxlength="40" placeholder="Nickname, like left of box office"></label>
+      {% if a.key == 'inside' %}
+      <label>Traffic rating
+        <select name="stars">
+          <option value="">Not rated (uses the default)</option>
+          {% for n in star_choices %}<option value="{{ n }}"{% if c.stars == n %} selected{% endif %}>{{ '%g' % n }} star{{ '' if n == 1 else 's' }}</option>{% endfor %}
+        </select></label>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">No cases yet. Enter a number above and save to add them.</p>
+  {% endif %}
+  <button class="primary">Save {{ a.name|lower }} cases</button>
+</form>
+{% endfor %}
+
+<h2 id="tuning">Labels and planner</h2>
+<p>These numbers control the status labels and how the layout planner chooses posters. Changes apply right away.</p>
+<form method="post" action="/settings/tuning" class="stack">
+  {% for f in tuning %}
+  <label>{{ f.label }}
+    <input type="number" name="{{ f.key }}" min="{{ f.lowest }}" max="{{ f.highest }}" step="{{ f.step }}" value="{{ f.value }}" required>
+    <span class="muted">{{ f.help }}</span>
+  </label>
+  {% endfor %}
+  <button class="primary">Save these numbers</button>
+</form>
+{% endblock %}

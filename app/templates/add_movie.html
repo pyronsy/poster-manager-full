@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Add a movie{% endblock %}
+{% block content %}
+<h1>Add a movie</h1>
+
+<form method="get" action="/movies/add" class="search">
+  <label>Search by title <input name="q" value="{{ q }}" autofocus></label>
+  <button class="primary">Search</button>
+</form>
+
+<p><a class="button" href="/movies/add/photo">Add by photo of the poster</a></p>
+
+{% if not tmdb_ready and user.is_admin %}<p><a href="/settings">Add your TMDB key in Settings</a> to turn on search.</p>{% endif %}
+
+{% if searched and not results and not error %}<p class="empty">No matches for “{{ q }}”. Try fewer words, or type it in below.</p>{% endif %}
+
+{% include "_results.html" %}
+
+<h2>Type it in instead</h2>
+<form method="post" action="/movies/add" class="stack">
+  <label>Title <input name="title" required></label>
+  <label>Opens <input type="date" name="release_date"></label>
+  <button>Add movie</button>
+</form>
+{% endblock %}

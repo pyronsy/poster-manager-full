@@ -1,0 +1,7 @@
+{% extends "site_base.html" %}
+{% block title %}Site log{% endblock %}
+{% block site %}
+<h1>Site admin log</h1>
+<p class="muted">The latest 200 actions. Repairs are also written to the affected theater's own activity log, so its admins can see them.</p>
+{% include "_site_log_rows.html" %}
+{% endblock %}

@@ -1,0 +1,101 @@
+# Production setup for one server: the app, automatic HTTPS (Caddy), nightly backups, and optional off-site copies.
+# Run everything from this folder:  docker compose up -d --build     (deploy/HETZNER.md walks through it)
+# Settings come from the file named ".env" in this folder (copy .env.example and fill it in).
+
+services:
+  app:
+    build:
+      context: ..
+      target: run
+    image: poster-manager-multi:local
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=*"]
+    # No ports are published: only Caddy (below) can reach the app, over the private network between the containers.
+    environment:
+      TZ: ${TZ:-America/New_York}
+      SECRET_KEY: ${SECRET_KEY:-}
+      COOKIE_SECURE: "1"
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      GOOGLE_VISION_API_KEY: ${GOOGLE_VISION_API_KEY:-}
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env, for example https://posters.example.com}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      RESET_MAILS_PER_HOUR: ${RESET_MAILS_PER_HOUR:-100}
+    volumes:
+      - ${DATA_PATH:-/opt/poster-manager/data}:/data
+      - ${CONFIG_PATH:-/opt/poster-manager/config}:/config
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env, for example posters.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data              # the HTTPS certificates. Keep this volume or Caddy asks for new ones.
+      - caddy_config:/config
+    restart: unless-stopped
+
+  backup:
+    image: poster-manager-multi:local
+    depends_on: [app]
+    command: ["python", "-m", "app.backup", "--daemon"]
+    environment:
+      TZ: ${TZ:-America/New_York}
+      BACKUP_AT: ${BACKUP_AT:-03:30}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ${DATA_PATH:-/opt/poster-manager/data}:/data:ro
+      - ${CONFIG_PATH:-/opt/poster-manager/config}:/config:ro
+      - ${BACKUP_PATH:-/opt/poster-manager/backups}:/backups
+    restart: unless-stopped
+
+  # Copies the backups and the saved pictures to storage that is not on this server, encrypted with your own passphrase before they
+  # leave (rclone "crypt"). Off unless COMPOSE_PROFILES=offsite is set in .env. "store" is the bucket or storage account;
+  # "offsite" is the encrypted view of it. HETZNER.md ("Off-site backups") shows the .env lines.
+  offsite:
+    image: rclone/rclone:latest
+    profiles: ["offsite"]
+    depends_on: [backup]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          rclone copy /backups offsite:snapshots --max-age 72h --log-level NOTICE || echo "[offsite] backup copy FAILED"
+          rclone copy /images offsite:images --log-level NOTICE || echo "[offsite] picture copy FAILED"
+          sleep 21600
+        done
+    environment:
+      RCLONE_CONFIG_STORE_TYPE: ${RCLONE_STORE_TYPE:-s3}
+      RCLONE_CONFIG_STORE_PROVIDER: ${RCLONE_STORE_PROVIDER:-}
+      RCLONE_CONFIG_STORE_ACCESS_KEY_ID: ${RCLONE_STORE_ACCESS_KEY_ID:-}
+      RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY: ${RCLONE_STORE_SECRET_ACCESS_KEY:-}
+      RCLONE_CONFIG_STORE_ENDPOINT: ${RCLONE_STORE_ENDPOINT:-}
+      RCLONE_CONFIG_STORE_REGION: ${RCLONE_STORE_REGION:-}
+      RCLONE_CONFIG_STORE_ACL: private
+      RCLONE_CONFIG_OFFSITE_TYPE: crypt
+      RCLONE_CONFIG_OFFSITE_REMOTE: store:${OFFSITE_PATH:-poster-backups}
+      RCLONE_CONFIG_OFFSITE_PASSWORD: ${OFFSITE_PASSPHRASE:-}
+      RCLONE_CONFIG_OFFSITE_PASSWORD2: ${OFFSITE_SALT:-}
+    volumes:
+      - ${BACKUP_PATH:-/opt/poster-manager/backups}:/backups:ro
+      - ${DATA_PATH:-/opt/poster-manager/data}/images:/images:ro
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

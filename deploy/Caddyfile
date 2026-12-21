@@ -1,0 +1,19 @@
+# Caddy gets and renews the HTTPS certificate for $DOMAIN by itself. The domain's DNS must already point at this server.
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Photo search uploads are shrunk in the browser to well under this.
+	request_body {
+		max_size 12MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy app:8000
+}

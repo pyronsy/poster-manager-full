@@ -1,0 +1,43 @@
+#cloud-config
+# Paste this into "Cloud config" when you create a Hetzner server with an Ubuntu 24.04 image (or pass it to the hcloud command
+# with --user-data-from-file). On first boot it installs Docker, a firewall that only allows SSH/HTTP/HTTPS, automatic security
+# updates and brute-force protection, and creates the folders the app uses.
+# BEFORE USING IT: replace the ssh-ed25519 line below with your own public key (the contents of ~/.ssh/id_ed25519.pub).
+
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - ufw
+  - fail2ban
+  - unattended-upgrades
+  - rsync
+
+users:
+  - name: deploy
+    groups: [docker, sudo]
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - ssh-ed25519 REPLACE-WITH-YOUR-PUBLIC-KEY you@example.com
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/99-poster-manager.conf
+    content: |
+      PermitRootLogin no
+      PasswordAuthentication no
+
+runcmd:
+  - systemctl enable --now docker
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow 22/tcp
+  - ufw allow 80/tcp
+  - ufw allow 443/tcp
+  - ufw allow 443/udp
+  - ufw --force enable
+  - systemctl enable --now fail2ban
+  - mkdir -p /opt/poster-manager/app /opt/poster-manager/data /opt/poster-manager/config /opt/poster-manager/backups
+  - chown -R deploy:deploy /opt/poster-manager
+  - systemctl restart ssh

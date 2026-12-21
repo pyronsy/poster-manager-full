@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<section class="narrow">
+  {% if page_design.has_logo %}<p><img src="/design/logo" alt="" style="max-height:4rem"></p>{% endif %}
+  <p class="muted">{{ page_design.site_name }}</p>
+  <h1>Sign in</h1>
+  <form method="post" action="/login" class="stack">
+    <label>Theater code <input name="theater" value="{{ theater or '' }}" autocomplete="organization" autocapitalize="none" spellcheck="false" placeholder="Leave blank if you were not given one"></label>
+    <label>Username <input name="username" value="{{ username or '' }}" autocomplete="username" required></label>
+    <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="primary">Sign in</button>
+  </form>
+  <p>No login yet? <a href="/signup{% if theater %}?theater={{ theater|urlencode }}{% endif %}">Create a crew account</a> with your theater's code, or ask your theater's admin to make one for you.</p>
+  <hr>
+  <p>Running a theater of your own?</p>
+  <a class="button" href="/new-theater">Sign up your theater</a>
+</section>
+{% endblock %}

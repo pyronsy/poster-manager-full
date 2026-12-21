@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}{{ movie.title }}{% endblock %}
+{% block content %}
+<section class="movie-head status-{{ movie.status }}">
+  {% if movie.poster_path %}<img src="https://image.tmdb.org/t/p/w185{{ movie.poster_path }}" alt="Poster for {{ movie.title }}">{% endif %}
+  <div>
+    <h1>{{ movie.title }}</h1>
+    <span class="pill">{{ movie.status_label }}</span>
+    <p>{{ movie.total }} in stock</p>
+    {% if movie.archived_at %}<div class="notice">This title is in the {% if user.is_manager %}<a href="/archive">archive</a>.{% else %}archive.{% endif %}{% if user.is_manager %}
+      <form method="post" action="/movies/{{ movie.id }}/restore" class="inline"><button>Bring back to inventory</button></form>{% endif %}</div>{% endif %}
+    <form method="post" action="/movies/{{ movie.id }}/dates" class="fields">
+      <label>Opens <input type="date" name="release_date" value="{{ movie.release_date or '' }}"></label>
+      <label>Pull on <input type="date" name="pull_date" value="{{ movie.pull_date or '' }}"></label>
+      <button>Save dates</button>
+    </form>
+  </div>
+</section>
+
+{% set S = page_design.sec("movie") %}
+<div class="sections">
+<section class="sec" data-sec="variants" style="order:{{ S.variants.order }}"{% if S.variants.hidden %} hidden{% endif %}>
+<h2>Poster variants</h2>
+{% if not variants %}<p class="empty">No variants yet. Add the first one below.</p>{% endif %}
+{% for v in variants %}
+<article class="variant" id="v{{ v.id }}">
+  <div class="variant-name">
+    {% set src = image_src(v, movie) %}
+    {% if src %}<a href="{{ src }}" target="_blank" rel="noopener noreferrer"><img class="design" src="{{ src }}" alt="Poster design for {{ v.name }}" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true"></a>{% endif %}
+    <div>
+      <strong>{{ v.name }}</strong>
+      <span class="muted">{{ kinds[v.kind] }}</span>
+      {% if not v.in_rotation %}<span class="pill off">Out of case rotation</span>{% endif %}
+    </div>
+  </div>
+  <div class="counter">
+    <form method="post" action="/variants/{{ v.id }}/adjust"><input type="hidden" name="delta" value="-1"><button aria-label="Remove one {{ v.name }}">−</button></form>
+    <output>{{ v.copies }}</output>
+    <form method="post" action="/variants/{{ v.id }}/adjust"><input type="hidden" name="delta" value="1"><button aria-label="Add one {{ v.name }}">+</button></form>
+  </div>
+  <details>
+    <summary>More options</summary>
+    <form method="post" action="/variants/{{ v.id }}/set" class="fields">
+      <label>Set count <input type="number" name="copies" min="0" value="{{ v.copies }}"></label>
+      <button>Save count</button>
+    </form>
+    {% if user.is_manager %}
+    <form method="post" action="/variants/{{ v.id }}/image" class="fields">
+      <label>Image link <input type="url" name="image_url" value="{{ v.image_url or '' }}" placeholder="https://..." maxlength="500"></label>
+      <button>{% if v.image_url %}Save link{% else %}Add image{% endif %}</button>
+    </form>
+    <p class="muted">Paste the web address of a picture of this design. The app saves a copy and keeps it until this poster is deleted or its picture is changed. Leave the box blank and save to remove the picture.</p>
+    {% if v.image_url and not v.image_file %}
+    <p class="muted">This picture is still loaded from the other website. Download a copy to keep it safe if that site changes.</p>
+    {% endif %}
+    {% if v.image_url %}
+    <form method="post" action="/variants/{{ v.id }}/image/refresh"><button>Download the picture again</button></form>
+    {% endif %}
+    {% endif %}
+    <form method="post" action="/variants/{{ v.id }}/rotation">
+      <button>{% if v.in_rotation %}Leave out of case rotation{% else %}Put back in case rotation{% endif %}</button>
+    </form>
+    {% if user.is_manager %}
+    <form method="post" action="/variants/{{ v.id }}/delete" onsubmit="return confirm('Delete this variant and its count?')">
+      <button class="danger">Delete variant</button>
+    </form>
+    {% endif %}
+  </details>
+</article>
+{% endfor %}
+</section>
+
+<section class="sec" data-sec="lines" style="order:{{ S.lines.order }}"{% if S.lines.hidden %} hidden{% endif %}>
+<h2 id="requests">Active requests</h2>
+<p class="muted">Who is waiting for this movie's posters. To ask for one, use <a href="/requests/new?movie_id={{ movie.id }}">Request a Poster</a>.</p>
+{% for q in request_lines if q.designs or q.waiting or q.given %}
+<section class="queue">
+  <h3>{{ q.label }} posters <span class="muted">{{ q.stock }} in stock</span></h3>
+  {% if q.waiting %}
+  <ol class="queue-list">
+    {% for r in q.waiting %}
+    <li>
+      <span class="who">{% if r.user_id == user.id %}{{ r.display_name }} (you){% elif user.is_manager %}{{ r.display_name }}{% else %}Another crew member{% endif %}</span>
+      <span class="wants">
+        {% if r.design %}
+          {% set src = image_src(r.design, movie) %}
+          {% if src %}<img class="design tiny" src="{{ src }}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">{% endif %}
+          {{ r.design.name }}
+        {% else %}<span class="muted">Any design</span>{% endif %}
+      </span>
+      <span class="muted">asked {{ r.created_at[:10] }}</span>
+      {% if r.gets %}<span class="pill ok">Gets one</span>
+      {% elif r.design and r.design.copies == 0 %}<span class="pill short">None left of {{ r.design.name }}</span>
+      {% else %}<span class="pill short">Not enough left</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="empty">Nobody is in line for a {{ q.label|lower }} poster.</p>
+  {% endif %}
+  {% if q.given %}
+  <details>
+    <summary>Already given ({{ q.given|length }})</summary>
+    <ul class="plain">
+      {% for r in q.given %}
+      <li>{% if user.is_manager or r.user_id == user.id %}{{ r.display_name }}{% else %}Another crew member{% endif %}{% if r.given_design %}, {{ r.given_design.name }}{% endif %}, {{ (r.resolved_at or '')[:10] }}</li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</section>
+{% endfor %}
+</section>
+
+<section class="sec" data-sec="add" style="order:{{ S.add.order }}"{% if S.add.hidden %} hidden{% endif %}>
+{% if user.is_manager and shared %}
+<h2>Designs other theaters already added</h2>
+<p class="muted">Pick one to add it with its picture, or add a new design below.</p>
+<div class="design-grid">
+  {% for d in shared %}
+  {% set src = image_src(d) %}
+  <form method="post" action="/movies/{{ movie.id }}/variants/from-library" class="design-card library-card">
+    <input type="hidden" name="design_id" value="{{ d.id }}">
+    {% if src %}<img class="design-picture" src="{{ src }}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">{% else %}<span class="design-blank">No picture</span>{% endif %}
+    <span class="design-name">{{ d.name }}</span>
+    <span class="muted">{{ kinds[d.kind] }}</span>
+    <label>Copies <input type="number" name="copies" min="0" value="0"></label>
+    <button class="primary">Use this design</button>
+  </form>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2>Add a variant</h2>
+<form method="post" action="/movies/{{ movie.id }}/variants" class="fields">
+  <label>Name <input name="name" placeholder="Teaser, Final, Character..." required></label>
+  <label>Type
+    <select name="kind">{% for key, label in kinds.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+  </label>
+  <label>Copies <input type="number" name="copies" min="0" value="0"></label>
+  {% if user.is_manager %}<label>Image link (optional) <input type="url" name="image_url" placeholder="https://..." maxlength="500"></label>{% endif %}
+  <button class="primary">Add variant</button>
+</form>
+</section>
+
+<section class="sec" data-sec="remove" style="order:{{ S.remove.order }}"{% if S.remove.hidden %} hidden{% endif %}>
+{% if user.is_manager %}
+<h2>Remove this movie</h2>
+{% if not movie.archived_at %}
+<form method="post" action="/movies/{{ movie.id }}/archive" onsubmit="return confirm('Move this movie to the archive?')">
+  <button>Move to archive</button>
+</form>
+{% endif %}
+<form method="post" action="/movies/{{ movie.id }}/delete" onsubmit="return confirm('Delete this movie and all its variants?')">
+  <button class="danger">Delete movie</button>
+</form>
+{% endif %}
+</section>
+</div>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Sign up your theater{% endblock %}
+{% block content %}
+<section class="narrow">
+  <h1>Sign up your theater</h1>
+  <p class="muted">Your theater gets its own private site: its own inventory, cases, layouts, crew and requests. You become its admin. No one from any other theater can see or change anything in yours.</p>
+  <form method="post" action="/new-theater" class="stack">
+    <label>Theater name <input name="theater" value="{{ theater or '' }}" maxlength="60" required></label>
+    <label>Your username <input name="username" value="{{ username or '' }}" autocomplete="username" autocapitalize="none" required></label>
+    <label>Your name <input name="display_name" value="{{ display_name or '' }}"></label>
+    <label>Your email address <input type="email" name="email" value="{{ email or '' }}" autocomplete="email" required></label>
+    <span class="muted">Admin accounts are locked after 3 wrong passwords. A reset link is then sent to this address.</span>
+    <label>Password <input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+    <button class="primary">Create my theater</button>
+  </form>
+  <p class="muted"><a href="/login">Back to sign in</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="muted site-bar"><strong>Site admin</strong> {{ site.username }} ·
+  <a href="/site">Theaters</a> · <a href="/site/log">Log</a> ·
+  <form method="post" action="/site/logout" class="inline"><button class="link">Sign out</button></form></p>
+{% block site %}{% endblock %}
+{% endblock %}

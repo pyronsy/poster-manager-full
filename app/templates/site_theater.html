@@ -1,0 +1,61 @@
+{% extends "site_base.html" %}
+{% block title %}{{ place.name }}{% endblock %}
+{% block site %}
+<p><a href="/site">&larr; All theaters</a></p>
+<h1>{{ place.name }}</h1>
+<p>Code <code>{{ place.slug }}</code> · {{ info.users }} accounts · database {{ info.size_kb }} KB ·
+  {% if place.active %}switched on{% else %}<strong>switched off</strong>{% endif %}
+  {% if info.last_activity %} · last activity {{ info.last_activity }}{% endif %}</p>
+{% if info.error %}<p class="notice error" role="alert"><strong>Problem:</strong> {{ info.error }} Run the check below.</p>{% endif %}
+
+<h2>Check and repair</h2>
+<p class="muted">Creates a missing database or settings file, brings the database up to date, checks it for damage and rebuilds its indexes. It never deletes data. If it reports damage, restore that theater from a backup (see the deployment guide).</p>
+<form method="post" action="/site/{{ place.slug }}/repair"><button class="primary">Run check and repair</button></form>
+{% if report %}<ul class="plain">{% for line in report %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+
+<h2>Admins and locked accounts</h2>
+{% if accounts %}
+<table>
+  <thead><tr><th>Username</th><th>Role</th><th>Email</th><th>State</th><th></th></tr></thead>
+  <tbody>
+  {% for a in accounts %}
+  <tr>
+    <td data-label="Username">{{ a.username }}<br><span class="muted">{{ a.display_name }}</span></td>
+    <td data-label="Role">{{ a.role|capitalize }}</td>
+    <td data-label="Email">
+      <form method="post" action="/site/{{ place.slug }}/accounts/{{ a.id }}/email" class="inline">
+        <input type="email" name="email" value="{{ a.email or '' }}" placeholder="none" aria-label="Email for {{ a.username }}">
+        <button>Save</button>
+      </form>
+    </td>
+    <td data-label="State">{% if a.locked %}<strong>Locked</strong>{% elif not a.active %}Removed{% elif not a.verified %}Unverified{% else %}OK{% endif %}</td>
+    <td><form method="post" action="/site/{{ place.slug }}/accounts/{{ a.id }}/unlock" onsubmit="return confirm('Unlock {{ a.username }} and issue a temporary password?')"><button>Unlock and reset password</button></form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>No accounts to show.</p>{% endif %}
+
+<h2>Add an admin</h2>
+<p class="muted">For a theater that has lost all of its admins. They get a temporary password and must choose their own at first sign-in.</p>
+<form method="post" action="/site/{{ place.slug }}/admins" class="fields">
+  <label>Username <input name="username" autocapitalize="none" required></label>
+  <label>Name <input name="display_name"></label>
+  <label>Email address <input type="email" name="email" required></label>
+  <button>Add admin</button>
+</form>
+
+<h2>Name and status</h2>
+<form method="post" action="/site/{{ place.slug }}/rename" class="fields">
+  <label>Theater name <input name="name" value="{{ place.name }}" maxlength="60" required></label>
+  <button>Rename</button>
+</form>
+<form method="post" action="/site/{{ place.slug }}/active" onsubmit="return confirm('{% if place.active %}Switch this theater off? Nobody will be able to sign in to it.{% else %}Switch this theater back on?{% endif %}')">
+  {% if not place.active %}<input type="hidden" name="on" value="1">{% endif %}
+  <button class="{% if place.active %}danger{% endif %}">{% if place.active %}Switch theater off{% else %}Switch theater on{% endif %}</button>
+</form>
+<p class="muted">Switching a theater off keeps all its data. It only stops sign-ins.</p>
+
+<h2>Recent site admin actions here</h2>
+{% include "_site_log_rows.html" %}
+{% endblock %}

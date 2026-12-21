@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Site admin{% endblock %}
+{% block content %}
+<section class="narrow">
+  <h1>Site admin</h1>
+  <p class="muted">For whoever runs this server. Theater accounts sign in on the normal sign-in page.</p>
+  <form method="post" action="/site/login" class="stack">
+    <label>Username <input name="username" value="{{ username or '' }}" autocomplete="username" autocapitalize="none" required></label>
+    <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="primary">Sign in</button>
+  </form>
+</section>
+{% endblock %}

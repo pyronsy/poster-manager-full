@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Active requests{% endblock %}
+{% block content %}
+<h1>Active requests</h1>
+<p class="muted">Every poster request still waiting, grouped by movie and in line order. Hand posters over here.</p>
+{% macro request_table(group) %}
+<table>
+  <thead><tr><th>Movie</th><th>Poster</th><th>#</th><th>Person</th><th>Design</th><th>Asked</th><th>Status</th><th>Actions</th></tr></thead>
+  <tbody>
+  {% for r in group %}
+  <tr>
+    <td data-label="Movie"><a href="/movies/{{ r.movie_id }}">{{ r.title }}</a></td>
+    <td data-label="Poster">{{ r.kind_label }}</td>
+    <td data-label="#">{{ r.position }}</td>
+    <td data-label="Person">{{ r.display_name }}</td>
+    <td data-label="Design">{{ r.design_name or 'Any design' }}</td>
+    <td data-label="Asked">{{ r.created_at[:10] }}</td>
+    <td data-label="Status">{% if r.gets %}<span class="pill ok">Gets one</span>{% elif r.design_gone %}<span class="pill short">Design ran out</span> <span class="muted">Needs to change design or cancel</span>{% else %}<span class="pill short">Short</span>{% endif %}</td>
+    <td data-label="Actions">
+      {% if r.give_block %}
+      <span class="muted">Can't be given yet. {{ r.give_block }}</span>
+      {% elif r.options %}
+      <form method="post" action="/requests/{{ r.id }}/give" class="inline">
+        <select name="variant_id" aria-label="Poster to give {{ r.display_name }}">
+          {% for v in r.options %}<option value="{{ v.id }}"{% if v.id == r.pick %} selected{% endif %}>{{ v.name }} ({{ v.copies }} left)</option>{% endfor %}
+        </select>
+        <button>Mark as given</button>
+      </form>
+      {% endif %}
+      <details class="inline-details">
+        <summary>Change design</summary>
+        <form method="post" action="/requests/{{ r.id }}/design" class="inline">
+          <select name="variant_id" aria-label="Design for {{ r.display_name }}">
+            <option value="">Any design</option>
+            {% for v in r.designs %}<option value="{{ v.id }}"{% if v.id == r.variant_id %} selected{% endif %}>{{ v.name }}</option>{% endfor %}
+          </select>
+          <button>Save</button>
+        </form>
+      </details>
+      <form method="post" action="/requests/{{ r.id }}/cancel" class="inline"><button>Cancel</button></form>
+      <form method="post" action="/requests/{{ r.id }}/no-stock" class="inline" onsubmit="return confirm('Close this request as no stock remaining? {{ r.display_name }} will be told there were more requests ahead of them than posters.')"><button>No stock remaining</button></form>
+      {% if r.voidable %}<form method="post" action="/requests/{{ r.id }}/void" class="inline" onsubmit="return confirm('Void this request? This poster was never in inventory.')"><button class="danger">Void</button></form>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% set S = page_design.sec("active") %}
+<div class="sections">
+<section class="sec" data-sec="pulled" style="order:{{ S.pulled.order }}"{% if S.pulled.hidden %} hidden{% endif %}>
+<h2>Pulled titles waiting for distribution</h2>
+<p class="muted">These titles have been pulled. Hand out the posters that came off the cases, in line order.</p>
+{% if not pulled_rows %}<p class="empty">No requests are waiting on pulled titles.</p>{% else %}{{ request_table(pulled_rows) }}<p class="muted">{{ pulled_rows|length }} waiting.</p>{% endif %}
+</section>
+
+<section class="sec" data-sec="confirm" style="order:{{ S.confirm.order }}"{% if S.confirm.hidden %} hidden{% endif %}>
+{% if unconfirmed %}
+<h2>Given, waiting for the person to confirm</h2>
+<p class="muted">These were handed over. The person presses Accept in their Notifications to confirm, which moves the request to Request History. Undo returns the copy to stock if you marked the wrong one.</p>
+<table>
+  <thead><tr><th>Given</th><th>Movie</th><th>Poster</th><th>Design given</th><th>Person</th><th></th></tr></thead>
+  <tbody>
+  {% for r in unconfirmed %}
+  <tr>
+    <td data-label="Given">{{ (r.resolved_at or '')[:10] }}</td>
+    <td data-label="Movie"><a href="/movies/{{ r.movie_id }}">{{ r.title }}</a></td>
+    <td data-label="Poster">{{ r.kind_label }}</td>
+    <td data-label="Design given">{{ r.given_name or 'Design since removed' }}</td>
+    <td data-label="Person">{{ r.display_name }}</td>
+    <td data-label=""><form method="post" action="/requests/{{ r.id }}/undo" class="inline"><button>Undo</button></form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+</section>
+
+<section class="sec" data-sec="other" style="order:{{ S.other.order }}"{% if S.other.hidden %} hidden{% endif %}>
+<h2>Other titles in inventory</h2>
+<p class="muted">Titles that haven't been pulled yet. Posters can't be given until the pull date.</p>
+{% if not other_rows %}<p class="empty">No requests are waiting on other titles.</p>{% else %}{{ request_table(other_rows) }}<p class="muted">{{ other_rows|length }} waiting.</p>{% endif %}
+</section>
+
+<section class="sec" data-sec="notinv" style="order:{{ S.notinv.order }}"{% if S.notinv.hidden %} hidden{% endif %}>
+<h2>Titles not in inventory</h2>
+<p class="muted">Crew asked for these, but the movie isn't in inventory. Add the title to start taking requests for it, or dismiss the request.</p>
+{% if not titles %}
+<p class="empty">No requests for titles outside the inventory.</p>
+{% else %}
+<table>
+  <thead><tr><th>Title</th><th>Poster</th><th>Person</th><th>Asked</th><th>Actions</th></tr></thead>
+  <tbody>
+  {% for t in titles %}
+  <tr>
+    <td data-label="Title">{{ t.title }}{% if t.release_date %} <span class="muted">({{ t.release_date[:4] }})</span>{% endif %}{% if t.tmdb_id %} <span class="pill">TMDB match</span>{% endif %}</td><td data-label="Poster">{{ t.kind_label }}</td><td data-label="Person">{{ t.display_name }}</td><td data-label="Asked">{{ t.created_at[:10] }}</td>
+    <td data-label="Actions">
+      <a class="button" href="/movies/add?q={{ t.title|urlencode }}">Add to inventory</a>
+      <form method="post" action="/requests/title/{{ t.id }}/cancel" class="inline"><button>Dismiss</button></form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+</section>
+</div>
+{% endblock %}

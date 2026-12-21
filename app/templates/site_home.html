@@ -1,0 +1,32 @@
+{% extends "site_base.html" %}
+{% block title %}Site admin{% endblock %}
+{% block site %}
+<h1>Theaters ({{ theaters|length }})</h1>
+<table>
+  <thead><tr><th>Theater</th><th>Code</th><th>Accounts</th><th>Admins</th><th>Locked</th><th>Waiting</th><th>Size</th><th>Last activity</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for t in theaters %}
+  <tr>
+    <td data-label="Theater"><a href="/site/{{ t.slug }}">{{ t.name }}</a></td>
+    <td data-label="Code"><code>{{ t.slug }}</code></td>
+    <td data-label="Accounts">{{ t.users }}</td>
+    <td data-label="Admins">{{ t.admins }}{% if not t.admins and not t.error %} <strong>none</strong>{% endif %}</td>
+    <td data-label="Locked">{{ t.locked or '' }}</td>
+    <td data-label="Waiting">{{ t.unverified or '' }}</td>
+    <td data-label="Size">{{ t.size_kb }} KB</td>
+    <td data-label="Last activity">{{ t.last_activity or '' }}</td>
+    <td data-label="Status">{% if t.error %}<strong>Needs repair</strong>{% elif not t.active %}Switched off{% else %}OK{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted">Waiting means self-made crew accounts nobody has verified yet. A site admin sees accounts and health only, never a theater's inventory, requests or layouts.</p>
+
+<h2>Your password</h2>
+<form method="post" action="/site/password" class="fields">
+  <label>Current password <input type="password" name="current" autocomplete="current-password" required></label>
+  <label>New password <input type="password" name="new" autocomplete="new-password" minlength="12" required></label>
+  <label>Type it again <input type="password" name="confirm" autocomplete="new-password" minlength="12" required></label>
+  <button>Change password</button>
+</form>
+{% endblock %}

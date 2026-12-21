@@ -1,0 +1,30 @@
+services:
+  posters:
+    build:
+      context: .
+      target: run
+    ports:
+      - "8000:8000"
+    environment:
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      TZ: ${TZ:-America/New_York}
+      SECRET_KEY: ${SECRET_KEY:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}                 # password-reset emails (see .env.example)
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      RESET_MAILS_PER_HOUR: ${RESET_MAILS_PER_HOUR:-100}
+    volumes:
+      - ./config:/config      # settings (config.json) and the login key
+      - ./data:/data          # database and saved pictures. Both folders appear next to this file; copy them to back up
+    restart: unless-stopped
+
+  test:
+    build:
+      context: .
+      target: test
+    profiles: ["test"]        # only runs when asked: docker compose --profile test run --rm test
