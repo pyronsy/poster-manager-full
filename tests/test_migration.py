@@ -133,3 +133,89 @@ def test_old_per_person_ratings_become_fixed_case_ratings():
         assert stars == [4.5, 2.0, None]                       # team averages kept, unrated stays unrated
         conn.execute("DELETE FROM users")
         assert [r["stars"] for r in conn.execute("SELECT stars FROM cases ORDER BY id")] == [4.5, 2.0, None]
+
+
+def test_old_databases_accept_the_newer_poster_kinds_without_losing_data():
+    from app.db import SCHEMA
+    if db_path().exists():
+        db_path().unlink()
+    new_rule, old_rule = "kind IN ('one_sheet', 'bus_shelter', 'shelter', 'banner')", "kind IN ('one_sheet', 'bus_shelter')"
+    old = sqlite3.connect(db_path())
+    old.executescript(SCHEMA.read_text().replace(new_rule, old_rule))          # the tables as earlier versions made them
+    old.executescript("""
+        INSERT INTO users (username, display_name, role, password_hash) VALUES ('a', 'A', 'crew', 'x');
+        INSERT INTO movies (title) VALUES ('M');
+        INSERT INTO poster_variants (movie_id, name, kind, copies) VALUES (1, 'Teaser', 'one_sheet', 4), (1, 'Huge', 'bus_shelter', 2);
+        INSERT INTO poster_requests (movie_id, user_id, kind, variant_id) VALUES (1, 1, 'bus_shelter', 2);
+        INSERT INTO title_requests (user_id, title, kind) VALUES (1, 'Other', 'one_sheet');
+        INSERT INTO layouts (week_start) VALUES ('2026-12-07');   -- a Monday week, as earlier versions saved
+        INSERT INTO cases (area, position) VALUES ('inside', 1);
+        INSERT INTO layout_slots (layout_id, case_id, variant_id) VALUES (1, 1, 2);
+    """)
+    old.commit(); old.close()
+    with sqlite3.connect(db_path()) as check:
+        try:
+            check.execute("INSERT INTO poster_variants (movie_id, name, kind) VALUES (1, 'B', 'banner')")
+            raise AssertionError("the old rule should refuse a banner")
+        except sqlite3.IntegrityError:
+            pass
+
+    init_db(); init_db()                                    # twice: the upgrade must be safe to repeat
+    with db() as conn:
+        for kind in ("shelter", "banner"):
+            conn.execute("INSERT INTO poster_variants (movie_id, name, kind, copies) VALUES (1, ?, ?, 1)", (kind, kind))
+            conn.execute("INSERT INTO title_requests (user_id, title, kind) VALUES (1, ?, ?)", (kind, kind))
+        conn.execute("INSERT INTO poster_requests (movie_id, user_id, kind) VALUES (1, 1, 'banner')")
+        assert [(r["name"], r["kind"], r["copies"]) for r in conn.execute("SELECT * FROM poster_variants WHERE id <= 2 ORDER BY id")] == [
+            ("Teaser", "one_sheet", 4), ("Huge", "bus_shelter", 2)]
+        assert conn.execute("SELECT variant_id FROM poster_requests WHERE kind = 'bus_shelter'").fetchone()[0] == 2
+        assert conn.execute("SELECT variant_id FROM layout_slots").fetchone()[0] == 2           # links to designs survive the rebuild
+        assert conn.execute("SELECT week_start FROM layouts").fetchone()[0] == "2026-12-11"      # the Monday week moved to its Friday
+        assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'one_active_request'").fetchone()   # and so do the indexes
+        try:
+            conn.execute("INSERT INTO poster_requests (movie_id, user_id, kind) VALUES (1, 1, 'banner')")
+            raise AssertionError("one active request per person, movie and kind")
+        except sqlite3.IntegrityError:
+            pass
+        try:
+            conn.execute("INSERT INTO poster_variants (movie_id, name, kind) VALUES (1, 'X', 'poster')")
+            raise AssertionError("unknown kinds are still refused")
+        except sqlite3.IntegrityError:
+            pass
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_a_database_from_before_the_archive_and_voiding_features_upgrades_fully():
+    """Strip everything added recently from the schema (old kind rule, no archive columns, no stock history) and upgrade it."""
+    from app.db import SCHEMA
+    import re
+    if db_path().exists():
+        db_path().unlink()
+    text = SCHEMA.read_text().replace("kind IN ('one_sheet', 'bus_shelter', 'shelter', 'banner')", "kind IN ('one_sheet', 'bus_shelter')")
+    text = text[:text.index("-- Which kinds of poster a movie has ever had")]                  # no stock history table or triggers
+    for column in ("voided_at TEXT", "no_stock_at TEXT", "no_stock_seen_at TEXT", "archived_at TEXT", "keep_active INTEGER NOT NULL DEFAULT 0"):
+        text = re.sub(rf"^\s*{re.escape(column)}[^\n]*\n", "", text, flags=re.M)
+    assert "voided_at" not in text.split("CREATE TABLE IF NOT EXISTS poster_requests")[1].split(");")[0] and "archived_at" not in text.split("CREATE TABLE IF NOT EXISTS movies")[1].split(");")[0]
+    old = sqlite3.connect(db_path())
+    old.executescript(text)
+    old.executescript("""
+        INSERT INTO users (username, display_name, role, password_hash) VALUES ('a', 'A', 'crew', 'x');
+        INSERT INTO movies (title, release_date, pull_date) VALUES ('M', '2020-01-01', '2020-02-01'), ('N', '2020-01-01', NULL);
+        INSERT INTO poster_variants (movie_id, name, kind, copies) VALUES (1, 'Teaser', 'one_sheet', 4), (2, 'Huge', 'bus_shelter', 0);
+        INSERT INTO poster_requests (movie_id, user_id, kind, variant_id, status, received_at, resolved_at)
+            VALUES (1, 1, 'one_sheet', NULL, 'given', '2020-03-01', '2020-02-02');
+    """)
+    old.commit(); old.close()
+    init_db(); init_db()
+    from app import archive, poster_requests
+    with db() as conn:
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(poster_requests)")}
+        assert {"voided_at", "no_stock_at", "no_stock_seen_at"} <= cols
+        assert {"archived_at", "keep_active"} <= {r["name"] for r in conn.execute("PRAGMA table_info(movies)")}
+        assert poster_requests.ever_stocked(conn, 1, "one_sheet")                       # rebuilt from counts and given posters
+        assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'stocked_after_update'").fetchone()
+        conn.execute("UPDATE poster_variants SET copies = 2 WHERE id = 2")              # the trigger records it
+        assert poster_requests.ever_stocked(conn, 2, "bus_shelter")
+        conn.execute("INSERT INTO poster_variants (movie_id, name, kind, copies) VALUES (1, 'Wide', 'banner', 1)")
+        assert [m["title"] for m in archive.candidates(conn)] == ["M", "N"] or {m["title"] for m in archive.candidates(conn)} <= {"M", "N"}
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []

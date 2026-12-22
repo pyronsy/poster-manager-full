@@ -148,7 +148,7 @@ Everyone has a **Design** link at the top right (next to their name) for their o
   request too. There is no override: change the pull date on the movie page if it is wrong.
 - **Pull dates fill in by themselves from the layouts.** When a title has opened (its opening date has come) and has no pull
   date, and it was on a **locked** weekly layout but is not on the next locked week's layout, its pull date is set to
-  the Monday of that next week, as long as that is on or after its opening date. The activity log records each automatic change.
+  the Friday of that next week, as long as that is on or after its opening date. The activity log records each automatic change.
   Dates set by hand are never replaced. Draft (unlocked) layouts are ignored, so lock each week's layout.
 - The update runs when the inventory, Active requests or the layout lock is used, and when the app starts. It only looks at
   weeks that have already started, and it needs a locked layout for the week the title dropped off.
@@ -169,6 +169,8 @@ Everyone has a **Design** link at the top right (next to their name) for their o
 
 - **Active requests are in three groups** (managers): 1) pulled titles waiting for distribution, 2) other titles in inventory, 3) titles not in inventory. Titles given out and waiting for the person to accept are listed after them.
 - **Fix title link (managers).** On Active requests, a title with no TMDB link shows **Fix title link**. It searches TMDB again and links the right page. For a title in inventory, nothing about the requests changes. For a title not in inventory, every waiting request typed in with that title is linked, each keeping its original date and place in line, and if the page is already in inventory they become normal requests there at their original times. A title not in inventory can also be connected to a title that is, by choosing it from the inventory list on the same page (useful when the spelling differs); the requests keep their original times and place in line.
+- **Layout weeks run Friday to Thursday** so they line up with release dates. Layouts saved with Monday weeks are moved to the Friday of the same calendar week automatically.
+- **Archive shows every request** for each archived title: given out (and whether it was received), short (no stock remaining, voided, or still waiting with nothing to give), and cancelled.
 - **Archive tab (managers only).** Titles in pull status with a count of 0, and pull-status titles that still have copies but no open requests, move to the Archive by themselves (the sweep runs with the pull-date update). Managers can archive or restore a title by hand; a restored title is kept active and is not swept again. Archived titles stay requestable.
 - **Notice on requesting.** If the title is pulled or past its release date and that poster kind has no stock, the requester sees: "This title is either already removed and distributed, or a poster was never received. Management may void this request."
 - **Highly requested notice.** If waiting requests exceed stock (or a chosen design is picked by more people than it has copies), the requester sees: "This is a highly requested title. Please note requests are first come, first served, and there may not be enough posters to go around."
